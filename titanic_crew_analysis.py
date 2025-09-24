@@ -54,6 +54,7 @@ sns.set_theme(style="whitegrid")
 SCRIPT_DIR = Path(__file__).resolve().parent
 DEFAULT_DATA_PATH = SCRIPT_DIR / "Titanic Crew.csv"
 REPORT_PATH = SCRIPT_DIR / "analysis_report.md"
+LATEX_REPORT_PATH = SCRIPT_DIR / "analysis_report.tex"
 FIGURES_DIR = SCRIPT_DIR / "figures"
 FIGURES_DIR.mkdir(exist_ok=True)
 
@@ -135,8 +136,8 @@ def compute_age_correlations(df: pd.DataFrame) -> dict[str, float]:
     }
 
 
-def make_visualizations(df: pd.DataFrame) -> list[Path]:
-    figure_paths: list[Path] = []
+def make_visualizations(df: pd.DataFrame) -> list[tuple[Path, str]]:
+    figure_entries: list[tuple[Path, str]] = []
 
     # Visualization 1: survival rate by gender
     gender_rates = (
@@ -157,7 +158,7 @@ def make_visualizations(df: pd.DataFrame) -> list[Path]:
     fig.tight_layout()
     fig.savefig(path, dpi=300)
     plt.close(fig)
-    figure_paths.append(path)
+    figure_entries.append((path, "Survival Rate by Gender"))
 
     # Visualization 2: survival rate by department
     dept_rates = (
@@ -178,7 +179,7 @@ def make_visualizations(df: pd.DataFrame) -> list[Path]:
     fig.tight_layout()
     fig.savefig(path, dpi=300)
     plt.close(fig)
-    figure_paths.append(path)
+    figure_entries.append((path, "Survival Rate by Crew Department"))
 
     # Visualization 3: age distribution by survival status
     fig, ax = plt.subplots(figsize=(6, 4))
@@ -190,7 +191,7 @@ def make_visualizations(df: pd.DataFrame) -> list[Path]:
     fig.tight_layout()
     fig.savefig(path, dpi=300)
     plt.close(fig)
-    figure_paths.append(path)
+    figure_entries.append((path, "Crew Age Distribution by Survival Status"))
 
     # Multivariate Visualization: heatmap of survival rate by gender and department
     pivot = (
@@ -204,9 +205,9 @@ def make_visualizations(df: pd.DataFrame) -> list[Path]:
     fig.tight_layout()
     fig.savefig(path, dpi=300)
     plt.close(fig)
-    figure_paths.append(path)
+    figure_entries.append((path, "Survival Rate by Department and Gender"))
 
-    return figure_paths
+    return figure_entries
 
 
 def run_feature_selection(df: pd.DataFrame, n_features: int = 10) -> tuple[list[str], list[str]]:
@@ -311,6 +312,147 @@ def build_report(
     return summary_text + "\n"
 
 
+def latex_escape(text: str) -> str:
+    """Escape special characters for LaTeX output."""
+
+    replacements = {
+        "\\": r"\\textbackslash{}",
+        "&": r"\&",
+        "%": r"\%",
+        "$": r"\$",
+        "#": r"\#",
+        "_": r"\_",
+        "{": r"\{",
+        "}": r"\}",
+        "~": r"\textasciitilde{}",
+        "^": r"\textasciicircum{}",
+    }
+
+    escaped = text
+    for original, replacement in replacements.items():
+        escaped = escaped.replace(original, replacement)
+    return escaped
+
+
+def build_latex_report(
+    df: pd.DataFrame,
+    chi_gender: dict[str, float],
+    chi_class: dict[str, float],
+    chi_joined: dict[str, float],
+    anova_results: pd.DataFrame,
+    tukey: pairwise_tukeyhsd | None,
+    correlations: dict[str, float],
+    rfe_features: list[str],
+    kbest_features: list[str],
+    figures: list[tuple[Path, str]],
+) -> str:
+    """Generate a LaTeX report summarizing the full analysis."""
+
+    chi_section = (
+        "\\section{Chi-Squared Tests}\n"
+        f"\\begin{{itemize}}\n"
+        f"    \\item Gender vs Survival: $\\chi^2 = {chi_gender['chi2']:.2f}$ (df = {chi_gender['dof']}), p = {chi_gender['p_value']:.4g}.\n"
+        f"    \\item Class/Dept vs Survival: $\\chi^2 = {chi_class['chi2']:.2f}$ (df = {chi_class['dof']}), p = {chi_class['p_value']:.4g}.\n"
+        f"    \\item Joined vs Survival: $\\chi^2 = {chi_joined['chi2']:.2f}$ (df = {chi_joined['dof']}), p = {chi_joined['p_value']:.4g}.\n"
+        "\\end{itemize}\n"
+        "Gender and crew department show statistically significant associations with survival, while joining location does not differ between the lost and saved crew members.\n"
+    )
+
+    feature_items = "\n".join(f"    \\item {latex_escape(item)}" for item in rfe_features)
+    kbest_items = "\n".join(f"    \\item {latex_escape(item)}" for item in kbest_features)
+
+    figures_section_parts: list[str] = []
+    for path, caption in figures:
+        relative_path = path.relative_to(SCRIPT_DIR).as_posix()
+        figures_section_parts.append(
+            "\\begin{figure}[H]\n"
+            "    \\centering\n"
+            f"    \\includegraphics[width=0.85\\textwidth]{{{latex_escape(relative_path)}}}\n"
+            f"    \\caption{{{latex_escape(caption)}}}\n"
+            "\\end{figure}\n"
+        )
+
+    figures_section = "\\section{Figures}\n" + "\n".join(figures_section_parts) if figures_section_parts else ""
+
+    tukey_section = ""
+    if tukey is not None:
+        tukey_section = (
+            "\\subsection{Tukey HSD Results}\n"
+            "\\begin{verbatim}\n"
+            f"{tukey.summary().as_text()}\n"
+            "\\end{verbatim}\n"
+        )
+
+    latex_report = dedent(
+        f"""
+        \\documentclass{{article}}
+        \\usepackage[margin=1in]{{geometry}}
+        \\usepackage{{graphicx}}
+        \\usepackage{{float}}
+        \\usepackage{{hyperref}}
+
+        \\title{{Titanic Crew EDA and Feature Selection}}
+        \\date{{}}
+
+        \\begin{{document}}
+        \\maketitle
+
+        \\section{{Data Preparation}}
+        \\begin{{itemize}}
+            \\item Removed the URL column and kept {len(df)} crew members with recorded outcomes.
+            \\item Survival outcomes were encoded as Lost (0) and Survived (1).
+        \\end{{itemize}}
+
+        {chi_section}
+
+        \\section{{ANOVA (Age by Department)}}
+        The ANOVA testing age differences across departments yielded $F = {anova_results.loc['C(Class_Dept)', 'F']:.2f}$ with $p = {anova_results.loc['C(Class_Dept)', 'PR(>F)']:.4g}$.\\
+        {"Tukey's HSD identified statistically distinct department pairs (see table below)." if tukey is not None else "No post-hoc test was performed because the ANOVA was not statistically significant at $\\alpha = 0.05$."}
+        {tukey_section}
+
+        \\section{{Age and Survival Correlations}}
+        \\begin{{itemize}}
+            \\item Pearson $r$ = {correlations['pearson_r']:.3f} (p = {correlations['pearson_p']:.4g})
+            \\item Spearman $\\rho$ = {correlations['spearman_r']:.3f} (p = {correlations['spearman_p']:.4g})
+        \\end{{itemize}}
+
+        \\section{{Feature Selection -- Part 1 Interpretation}}
+        Before applying automated feature selection, priority should be given to:
+        \\begin{{enumerate}}
+            \\item \\textbf{{Gender}} -- survival was markedly higher for women, as confirmed by the chi-squared test and bar plot.
+            \\item \\textbf{{Class/Dept}} -- departments showed wide survival gaps, and the ANOVA/Tukey tests revealed age structure differences that may interact with duty assignments.
+        \\end{{enumerate}}
+        Joined port and age showed little direct association with survival, so they receive lower priority at this stage.
+
+        \\section{{Feature Selection -- Model-Based Methods}}
+        \\subsection{{Recursive Feature Elimination}}
+        \\begin{{itemize}}
+{feature_items}
+        \\end{{itemize}}
+
+        \\subsection{{SelectKBest}}
+        \\begin{{itemize}}
+{kbest_items}
+        \\end{{itemize}}
+
+        \\section{{Feature Recommendation (Combined Insight)}}
+        Synthesizing the hypothesis tests and the model-based selectors, the following features are recommended:
+        \\begin{{itemize}}
+            \\item \\textbf{{Gender and Class/Dept}} -- statistically significant in the chi-squared testing and visually distinct survival rates.
+            \\item \\textbf{{Lifeboat assignments (Boat indicators)}} -- repeatedly surfaced in SelectKBest and RFE, signalling that access to specific boats captured crucial survival structure.
+            \\item \\textbf{{Occupation and Joining Port}} -- crew roles such as able seamen and firemen, along with Belfast joiners, were highlighted by RFE, pointing to operational responsibilities tied to survival.
+            \\item \\textbf{{Age-related variables (Age/Born/Died)}} -- while marginal alone, these features appeared in both selectors and may capture seniority or experience once combined with duty assignments.
+        \\end{{itemize}}
+
+        {figures_section}
+
+        \\end{{document}}
+        """
+    ).strip()
+
+    return latex_report + "\n"
+
+
 def main() -> None:
     df = load_and_prepare_data()
 
@@ -322,7 +464,7 @@ def main() -> None:
 
     correlations = compute_age_correlations(df)
 
-    make_visualizations(df)
+    figures = make_visualizations(df)
 
     rfe_features, kbest_features = run_feature_selection(df, n_features=10)
 
@@ -339,6 +481,21 @@ def main() -> None:
     )
 
     REPORT_PATH.write_text(report, encoding="utf-8")
+
+    latex_report = build_latex_report(
+        df,
+        chi_gender,
+        chi_class,
+        chi_joined,
+        anova_results,
+        tukey,
+        correlations,
+        rfe_features,
+        kbest_features,
+        figures,
+    )
+
+    LATEX_REPORT_PATH.write_text(latex_report, encoding="utf-8")
 
     print("Analysis complete!")
 
