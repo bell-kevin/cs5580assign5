@@ -3,6 +3,9 @@
         \usepackage{graphicx}
         \usepackage{float}
         \usepackage{hyperref}
+        \usepackage{booktabs}
+        \usepackage{tabularx}
+        \usepackage{array}
 
         \title{Titanic Crew EDA and Feature Selection}
         \date{}
@@ -29,41 +32,46 @@ Gender and crew department show statistically significant associations with surv
         The ANOVA testing age differences across departments yielded $F = 7.43$ with $p = 1.065e-08$.\
         Tukey's HSD identified statistically distinct department pairs (see table below).
         \subsection{Tukey HSD Results}
-\begin{verbatim}
-                           Multiple Comparison of Means - Tukey HSD, FWER=0.05                           
-=========================================================================================================
-             group1                           group2              meandiff p-adj   lower    upper  reject
----------------------------------------------------------------------------------------------------------
-                       Deck Crew       Deck Crew Titanic Officers   2.8491   0.99  -7.3286 13.0269  False
-                       Deck Crew                 Engineering Crew  -2.4489 0.5317  -6.3077  1.4098  False
-                       Deck Crew Engineering Crew Substitute Crew  -2.8528 0.9671 -11.1338  5.4282  False
-                       Deck Crew                 Restaurant Staff   -8.544    0.0 -13.3513 -3.7367   True
-                       Deck Crew                 Victualling Crew  -1.1273 0.9855  -4.9053  2.6508  False
-                       Deck Crew    Victualling Crew Postal Clerk   5.8241 0.8542  -6.7538 18.4021  False
-                       Deck Crew Victualling Crew Substitute Crew   1.7241    1.0 -17.6841 21.1324  False
-      Deck Crew Titanic Officers                 Engineering Crew  -5.2981 0.7094 -14.9606  4.3645  False
-      Deck Crew Titanic Officers Engineering Crew Substitute Crew  -5.7019  0.844 -17.8283  6.4245  False
-      Deck Crew Titanic Officers                 Restaurant Staff -11.3931 0.0143 -21.4721 -1.3142   True
-      Deck Crew Titanic Officers                 Victualling Crew  -3.9764  0.915  -13.607  5.6542  False
-      Deck Crew Titanic Officers    Victualling Crew Postal Clerk    2.975  0.999 -12.4094 18.3594  False
-      Deck Crew Titanic Officers Victualling Crew Substitute Crew   -1.125    1.0 -22.4594 20.2094  False
-                Engineering Crew Engineering Crew Substitute Crew  -0.4038    1.0  -8.0428  7.2351  False
-                Engineering Crew                 Restaurant Staff   -6.095    0.0  -9.6851  -2.505   True
-                Engineering Crew                 Victualling Crew   1.3217 0.4859  -0.6912  3.3345  False
-                Engineering Crew    Victualling Crew Postal Clerk   8.2731 0.4378  -3.8918 20.4379  False
-                Engineering Crew Victualling Crew Substitute Crew   4.1731 0.9979   -14.97 23.3162  False
-Engineering Crew Substitute Crew                 Restaurant Staff  -5.6912 0.4032 -13.8504  2.4681  False
-Engineering Crew Substitute Crew                 Victualling Crew   1.7255 0.9973   -5.873   9.324  False
-Engineering Crew Substitute Crew    Victualling Crew Postal Clerk   8.6769 0.5815  -5.5241 22.8779  False
-Engineering Crew Substitute Crew Victualling Crew Substitute Crew   4.5769 0.9975 -15.9205 25.0743  False
-                Restaurant Staff                 Victualling Crew   7.4167    0.0   3.9136 10.9198   True
-                Restaurant Staff    Victualling Crew Postal Clerk  14.3681 0.0117     1.87 26.8663   True
-                Restaurant Staff Victualling Crew Substitute Crew  10.2681 0.7433  -9.0885 29.6247  False
-                Victualling Crew    Victualling Crew Postal Clerk   6.9514  0.661  -5.1881 19.0909  False
-                Victualling Crew Victualling Crew Substitute Crew   2.8514 0.9998 -16.2756 21.9784  False
-   Victualling Crew Postal Clerk Victualling Crew Substitute Crew     -4.1 0.9994 -26.6782 18.4782  False
----------------------------------------------------------------------------------------------------------
-\end{verbatim}
+        \begin{table}[H]
+            \centering
+            \scriptsize
+            \setlength{\tabcolsep}{4pt}
+            \renewcommand{\arraystretch}{1.1}
+            \begin{tabularx}{\textwidth}{>{\raggedright\arraybackslash}p{3cm} >{\raggedright\arraybackslash}p{4cm} r r r r c}
+                \toprule
+                group1 & group2 & meandiff & p-adj & lower & upper & reject \\
+                \midrule
+                Deck Crew & Deck Crew Titanic Officers & 2.8491 & 0.9900 & -7.3286 & 13.0269 & False \\
+                Deck Crew & Engineering Crew & -2.4489 & 0.5317 & -6.3077 & 1.4098 & False \\
+                Deck Crew & Engineering Crew Substitute Crew & -2.8528 & 0.9671 & -11.1338 & 5.4282 & False \\
+                Deck Crew & Restaurant Staff & -8.5440 & 0.0000 & -13.3513 & -3.7367 & True \\
+                Deck Crew & Victualling Crew & -1.1273 & 0.9855 & -4.9053 & 2.6508 & False \\
+                Deck Crew & Victualling Crew Postal Clerk & 5.8241 & 0.8542 & -6.7538 & 18.4021 & False \\
+                Deck Crew & Victualling Crew Substitute Crew & 1.7241 & 1.0000 & -17.6841 & 21.1324 & False \\
+                Deck Crew Titanic Officers & Engineering Crew & -5.2981 & 0.7094 & -14.9606 & 4.3645 & False \\
+                Deck Crew Titanic Officers & Engineering Crew Substitute Crew & -5.7019 & 0.8440 & -17.8283 & 6.4245 & False \\
+                Deck Crew Titanic Officers & Restaurant Staff & -11.3931 & 0.0143 & -21.4721 & -1.3142 & True \\
+                Deck Crew Titanic Officers & Victualling Crew & -3.9764 & 0.9150 & -13.6070 & 5.6542 & False \\
+                Deck Crew Titanic Officers & Victualling Crew Postal Clerk & 2.9750 & 0.9990 & -12.4094 & 18.3594 & False \\
+                Deck Crew Titanic Officers & Victualling Crew Substitute Crew & -1.1250 & 1.0000 & -22.4594 & 20.2094 & False \\
+                Engineering Crew & Engineering Crew Substitute Crew & -0.4038 & 1.0000 & -8.0428 & 7.2351 & False \\
+                Engineering Crew & Restaurant Staff & -6.0950 & 0.0000 & -9.6851 & -2.5050 & True \\
+                Engineering Crew & Victualling Crew & 1.3217 & 0.4859 & -0.6912 & 3.3345 & False \\
+                Engineering Crew & Victualling Crew Postal Clerk & 8.2731 & 0.4378 & -3.8918 & 20.4379 & False \\
+                Engineering Crew & Victualling Crew Substitute Crew & 4.1731 & 0.9979 & -14.9700 & 23.3162 & False \\
+                Engineering Crew Substitute Crew & Restaurant Staff & -5.6912 & 0.4032 & -13.8504 & 2.4681 & False \\
+                Engineering Crew Substitute Crew & Victualling Crew & 1.7255 & 0.9973 & -5.8730 & 9.3240 & False \\
+                Engineering Crew Substitute Crew & Victualling Crew Postal Clerk & 8.6769 & 0.5815 & -5.5241 & 22.8779 & False \\
+                Engineering Crew Substitute Crew & Victualling Crew Substitute Crew & 4.5769 & 0.9975 & -15.9205 & 25.0743 & False \\
+                Restaurant Staff & Victualling Crew & 7.4167 & 0.0000 & 3.9136 & 10.9198 & True \\
+                Restaurant Staff & Victualling Crew Postal Clerk & 14.3681 & 0.0117 & 1.8700 & 26.8663 & True \\
+                Restaurant Staff & Victualling Crew Substitute Crew & 10.2681 & 0.7433 & -9.0885 & 29.6247 & False \\
+                Victualling Crew & Victualling Crew Postal Clerk & 6.9514 & 0.6610 & -5.1881 & 19.0909 & False \\
+                Victualling Crew & Victualling Crew Substitute Crew & 2.8514 & 0.9998 & -16.2756 & 21.9784 & False \\
+                Victualling Crew Postal Clerk & Victualling Crew Substitute Crew & -4.1000 & 0.9994 & -26.6782 & 18.4782 & False \\
+                \bottomrule
+            \end{tabularx}
+        \end{table}
 
 
         \section{Age and Survival Correlations}
