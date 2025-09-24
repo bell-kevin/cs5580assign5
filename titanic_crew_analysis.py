@@ -5,6 +5,7 @@ import importlib.util
 import os
 import subprocess
 import sys
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from textwrap import dedent
 from typing import TYPE_CHECKING
@@ -62,6 +63,8 @@ DEFAULT_DATA_PATH = SCRIPT_DIR / "Titanic Crew.csv"
 REPORT_PATH = SCRIPT_DIR / "analysis_report.md"
 FIGURES_DIR = SCRIPT_DIR / "figures"
 FIGURES_DIR.mkdir(exist_ok=True)
+
+TERMINAL_PREVIEW_MAX_WIDTH = 80
 
 
 def resolve_data_path() -> Path:
@@ -226,7 +229,8 @@ def _render_image_for_console(path: Path, max_width: int) -> Text | None:
     except ImportError:
         return None
 
-    if max_width <= 0:
+    preview_width = min(max_width, TERMINAL_PREVIEW_MAX_WIDTH)
+    if preview_width <= 0:
         return None
 
     try:
@@ -239,7 +243,7 @@ def _render_image_for_console(path: Path, max_width: int) -> Text | None:
     if width == 0 or height == 0:
         return None
 
-    scale = min(1.0, max_width / float(width))
+    scale = min(1.0, preview_width / float(width))
     target_width = max(1, int(width * scale))
     target_height = max(2, int(height * scale))
     if target_height % 2:
@@ -404,17 +408,22 @@ def build_report(
 def main() -> None:
     df = load_and_prepare_data()
 
-    chi_gender = run_chi_square(df, "Gender")
-    chi_class = run_chi_square(df, "Class_Dept")
-    chi_joined = run_chi_square(df, "Joined")
+    with ThreadPoolExecutor() as executor:
+        chi_gender_future = executor.submit(run_chi_square, df, "Gender")
+        chi_class_future = executor.submit(run_chi_square, df, "Class_Dept")
+        chi_joined_future = executor.submit(run_chi_square, df, "Joined")
+        anova_future = executor.submit(run_anova, df)
+        correlations_future = executor.submit(compute_age_correlations, df)
+        feature_future = executor.submit(run_feature_selection, df, n_features=10)
 
-    anova_results, tukey = run_anova(df)
-
-    correlations = compute_age_correlations(df)
+        chi_gender = chi_gender_future.result()
+        chi_class = chi_class_future.result()
+        chi_joined = chi_joined_future.result()
+        anova_results, tukey = anova_future.result()
+        correlations = correlations_future.result()
+        rfe_features, kbest_features = feature_future.result()
 
     figures = make_visualizations(df)
-
-    rfe_features, kbest_features = run_feature_selection(df, n_features=10)
 
     report = build_report(
         df,
