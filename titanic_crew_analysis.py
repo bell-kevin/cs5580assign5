@@ -60,7 +60,8 @@ from statsmodels.stats.multicomp import pairwise_tukeyhsd
 
 sns.set_theme(style="whitegrid")
 
-DEFAULT_FIGURE_DPI = max(300, int(os.getenv("TITANIC_FIGURE_DPI", "450")))
+# Use a very high default DPI so plots remain crisp even after terminal scaling.
+DEFAULT_FIGURE_DPI = max(300, int(os.getenv("TITANIC_FIGURE_DPI", "1000")))
 plt.rcParams["savefig.dpi"] = DEFAULT_FIGURE_DPI
 plt.rcParams.setdefault("figure.dpi", 120)
 
