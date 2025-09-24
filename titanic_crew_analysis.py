@@ -474,50 +474,50 @@ def _render_image_for_console(path: Path, max_width: int) -> list[Text] | None:
     if width == 0 or height == 0:
         return None
 
+    scale_factor = min(1.0, preview_width / float(width))
+
+    scaled_width = max(1, int(width * scale_factor))
+    scaled_height = max(2, int(height * scale_factor))
+    if scaled_height % 2:
+        scaled_height += 1
+
+    resized_base = rgb_image.resize((scaled_width, scaled_height), Image.LANCZOS)
+    if scale_factor < 1.0:
+        resized_base = resized_base.filter(
+            ImageFilter.UnsharpMask(radius=0.6, percent=180, threshold=2)
+        )
+        resized_base = ImageEnhance.Sharpness(resized_base).enhance(1.8)
+        resized_base = ImageEnhance.Contrast(resized_base).enhance(1.15)
+        resized_base = ImageEnhance.Color(resized_base).enhance(1.05)
+
     def _image_to_text(image: "Image.Image") -> Text:
-        """Convert *image* into a ``Text`` block without unnecessary down-scaling."""
+        """Convert a scaled *image* into a ``Text`` block for terminal display."""
 
         seg_width, seg_height = image.size
-        scale = min(1.0, preview_width / float(seg_width))
-        target_width = max(1, int(seg_width * scale))
-        target_height = max(2, int(seg_height * scale))
-        if target_height % 2:
-            target_height += 1
-
-        resized = image.resize((target_width, target_height), Image.LANCZOS)
-        if target_width < seg_width or target_height < seg_height:
-            resized = resized.filter(
-                ImageFilter.UnsharpMask(radius=0.6, percent=180, threshold=2)
-            )
-            resized = ImageEnhance.Sharpness(resized).enhance(1.8)
-            resized = ImageEnhance.Contrast(resized).enhance(1.15)
-            resized = ImageEnhance.Color(resized).enhance(1.05)
 
         text = Text()
-        for y in range(0, target_height, 2):
-            for x in range(target_width):
-                top_r, top_g, top_b = resized.getpixel((x, y))
-                bottom_r, bottom_g, bottom_b = resized.getpixel((x, y + 1))
+        for y in range(0, seg_height, 2):
+            for x in range(seg_width):
+                top_r, top_g, top_b = image.getpixel((x, y))
+                bottom_r, bottom_g, bottom_b = image.getpixel((x, y + 1))
                 style = Style(
                     color=Color.from_rgb(top_r, top_g, top_b),
                     bgcolor=Color.from_rgb(bottom_r, bottom_g, bottom_b),
                 )
                 text.append("▀", style=style)
-            if y + 2 < target_height:
+            if y + 2 < seg_height:
                 text.append("\n")
 
         return text
 
-    segment_width = min(preview_width, width)
+    segment_width = min(preview_width, scaled_width)
     if segment_width <= 0:
         return None
 
     segments: list[Text] = []
-    for left in range(0, width, segment_width):
-        right = min(left + segment_width, width)
-        # ``crop`` returns a view when possible, so convert to ensure independent
-        # processing for filters without affecting the original image object.
-        segment_image = rgb_image.crop((left, 0, right, height)).copy()
+    for left in range(0, scaled_width, segment_width):
+        right = min(left + segment_width, scaled_width)
+        segment_image = resized_base.crop((left, 0, right, scaled_height)).copy()
         segments.append(_image_to_text(segment_image))
 
     return segments
