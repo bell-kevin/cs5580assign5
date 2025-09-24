@@ -1,8 +1,36 @@
 """Titanic crew exploratory analysis and feature selection."""
 from __future__ import annotations
 
+import importlib.util
+import subprocess
+import sys
 from pathlib import Path
 from textwrap import dedent
+
+
+def ensure_dependencies() -> None:
+    """Install required third-party dependencies if they are missing."""
+
+    requirements = {
+        "matplotlib": "matplotlib",
+        "numpy": "numpy",
+        "pandas": "pandas",
+        "seaborn": "seaborn",
+        "scipy": "scipy",
+        "sklearn": "scikit-learn",
+        "statsmodels": "statsmodels",
+    }
+
+    missing = [package for module, package in requirements.items() if importlib.util.find_spec(module) is None]
+
+    if not missing:
+        return
+
+    subprocess.check_call([sys.executable, "-m", "pip", "install", *missing])
+
+
+ensure_dependencies()
+
 
 import matplotlib.pyplot as plt
 import numpy as np
