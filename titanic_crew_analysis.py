@@ -127,11 +127,28 @@ def resolve_default_export_dir() -> Path:
 DEFAULT_EXPORT_DIR = resolve_default_export_dir()
 STANDARD_FIGSIZE = (8, 5)
 
-try:
-    TERMINAL_PREVIEW_MAX_WIDTH = int(os.getenv("TITANIC_PREVIEW_MAX_WIDTH", "120"))
-except ValueError:
-    TERMINAL_PREVIEW_MAX_WIDTH = 120
-TERMINAL_PREVIEW_MAX_WIDTH = max(40, TERMINAL_PREVIEW_MAX_WIDTH)
+def _parse_preview_max_width(value: str | None) -> int | None:
+    """Return the configured preview width limit or ``None`` for auto sizing."""
+
+    if value is None:
+        return None
+
+    normalised = value.strip().lower()
+    if not normalised or normalised in {"auto", "none", "0"}:
+        return None
+
+    try:
+        parsed = int(normalised)
+    except ValueError:
+        return None
+
+    if parsed <= 0:
+        return None
+
+    return max(40, parsed)
+
+
+TERMINAL_PREVIEW_MAX_WIDTH = _parse_preview_max_width(os.getenv("TITANIC_PREVIEW_MAX_WIDTH"))
 
 
 def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
@@ -369,14 +386,16 @@ def _render_image_for_console(path: Path, max_width: int) -> Text | None:
     """Convert an image file into a Rich Text block using half-block characters."""
 
     try:
-        from PIL import Image, ImageEnhance
+        from PIL import Image, ImageEnhance, ImageFilter
         from rich.color import Color
         from rich.style import Style
         from rich.text import Text
     except ImportError:
         return None
 
-    preview_width = min(max_width, TERMINAL_PREVIEW_MAX_WIDTH)
+    preview_width = max_width
+    if TERMINAL_PREVIEW_MAX_WIDTH is not None:
+        preview_width = min(max_width, TERMINAL_PREVIEW_MAX_WIDTH)
     if preview_width <= 0:
         return None
 
@@ -398,8 +417,10 @@ def _render_image_for_console(path: Path, max_width: int) -> Text | None:
 
     resized = rgb_image.resize((target_width, target_height), Image.LANCZOS)
     if target_width < width or target_height < height:
+        resized = resized.filter(ImageFilter.UnsharpMask(radius=0.6, percent=180, threshold=2))
         resized = ImageEnhance.Sharpness(resized).enhance(1.8)
-        resized = ImageEnhance.Contrast(resized).enhance(1.1)
+        resized = ImageEnhance.Contrast(resized).enhance(1.15)
+        resized = ImageEnhance.Color(resized).enhance(1.05)
     text = Text()
 
     for y in range(0, target_height, 2):
