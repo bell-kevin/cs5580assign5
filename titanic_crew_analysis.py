@@ -7,6 +7,10 @@ import subprocess
 import sys
 from pathlib import Path
 from textwrap import dedent
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from rich.text import Text
 
 
 def ensure_dependencies() -> None:
@@ -20,6 +24,8 @@ def ensure_dependencies() -> None:
         "scipy": "scipy",
         "sklearn": "scikit-learn",
         "statsmodels": "statsmodels",
+        "PIL": "Pillow",
+        "rich": "rich",
     }
 
     missing = [package for module, package in requirements.items() if importlib.util.find_spec(module) is None]
@@ -209,6 +215,90 @@ def make_visualizations(df: pd.DataFrame) -> list[tuple[Path, str]]:
     return figure_entries
 
 
+def _render_image_for_console(path: Path, max_width: int) -> Text | None:
+    """Convert an image file into a Rich Text block using half-block characters."""
+
+    try:
+        from PIL import Image
+        from rich.color import Color
+        from rich.style import Style
+        from rich.text import Text
+    except ImportError:
+        return None
+
+    if max_width <= 0:
+        return None
+
+    try:
+        with Image.open(path) as image:
+            rgb_image = image.convert("RGB")
+    except OSError:
+        return None
+
+    width, height = rgb_image.size
+    if width == 0 or height == 0:
+        return None
+
+    scale = min(1.0, max_width / float(width))
+    target_width = max(1, int(width * scale))
+    target_height = max(2, int(height * scale))
+    if target_height % 2:
+        target_height += 1
+
+    resized = rgb_image.resize((target_width, target_height), Image.LANCZOS)
+    text = Text()
+
+    for y in range(0, target_height, 2):
+        for x in range(target_width):
+            top_r, top_g, top_b = resized.getpixel((x, y))
+            bottom_r, bottom_g, bottom_b = resized.getpixel((x, y + 1))
+            style = Style(
+                color=Color.from_rgb(top_r, top_g, top_b),
+                bgcolor=Color.from_rgb(bottom_r, bottom_g, bottom_b),
+            )
+            text.append("▀", style=style)
+        if y + 2 < target_height:
+            text.append("\n")
+
+    return text
+
+
+def display_figures_in_terminal(figures: list[tuple[Path, str]]) -> bool:
+    """Attempt to render generated figures directly in the terminal."""
+
+    try:
+        from rich.align import Align
+        from rich.console import Console
+    except ImportError:
+        return False
+
+    console = Console()
+
+    if not console.is_terminal or console.is_dumb_terminal:
+        return False
+
+    if console.color_system not in {"256", "truecolor"}:
+        return False
+
+    max_width = max(1, console.size.width - 4)
+    rendered_any = False
+
+    for path, caption in figures:
+        if not path.exists():
+            continue
+        text_block = _render_image_for_console(path, max_width)
+        if text_block is None:
+            continue
+        console.rule(caption)
+        console.print(Align.center(text_block))
+        rendered_any = True
+
+    if rendered_any:
+        console.rule()
+
+    return rendered_any
+
+
 def run_feature_selection(df: pd.DataFrame, n_features: int = 10) -> tuple[list[str], list[str]]:
     feature_df = df.drop(columns=["Survived?", "Survival_Label", "Survived_Binary", "Class_Dept"])
     feature_df = feature_df.dropna(axis=1, how="all")
@@ -368,6 +458,11 @@ def main() -> None:
     print("\nVisualizations saved to:")
     for path, caption in figures:
         print(f"- {caption}: {path}")
+
+    if display_figures_in_terminal(figures):
+        print("\nDisplayed inline previews above for terminals that support 256-color or truecolor output.")
+    else:
+        print("\nTip: open the PNG files directly or run this script in a terminal with rich color support for inline previews.")
 
     print("\nAnalysis complete!")
 
