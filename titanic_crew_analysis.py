@@ -1,14 +1,16 @@
 """Titanic crew exploratory analysis and feature selection."""
 from __future__ import annotations
 
+import argparse
 import importlib.util
 import os
+import shutil
 import subprocess
 import sys
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from textwrap import dedent
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Sequence
 
 if TYPE_CHECKING:
     from rich.text import Text
@@ -64,7 +66,86 @@ REPORT_PATH = SCRIPT_DIR / "analysis_report.md"
 FIGURES_DIR = SCRIPT_DIR / "figures"
 FIGURES_DIR.mkdir(exist_ok=True)
 
-TERMINAL_PREVIEW_MAX_WIDTH = 80
+try:
+    TERMINAL_PREVIEW_MAX_WIDTH = int(os.getenv("TITANIC_PREVIEW_MAX_WIDTH", "120"))
+except ValueError:
+    TERMINAL_PREVIEW_MAX_WIDTH = 120
+TERMINAL_PREVIEW_MAX_WIDTH = max(40, TERMINAL_PREVIEW_MAX_WIDTH)
+
+DEFAULT_EXPORT_DIR = Path.home() / "figures" / "titanic_crew_analysis"
+
+
+def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
+    """Return the parsed command-line arguments for the analysis script."""
+
+    parser = argparse.ArgumentParser(
+        description=(
+            "Run the Titanic crew exploratory analysis pipeline and optionally "
+            "copy generated figures to a local export directory."
+        )
+    )
+    parser.add_argument(
+        "--export-dir",
+        type=Path,
+        default=None,
+        help=(
+            "Directory on the local machine where the generated figures should "
+            "be copied. Defaults to ~/figures/titanic_crew_analysis."
+        ),
+    )
+    parser.add_argument(
+        "--skip-export",
+        action="store_true",
+        help="Disable copying figures to the local export directory.",
+    )
+    parser.add_argument(
+        "--max-workers",
+        type=int,
+        default=None,
+        help=(
+            "Override the number of worker threads used for parallel analysis "
+            "steps. By default the script uses the detected logical CPU count."
+        ),
+    )
+    return parser.parse_args(argv)
+
+
+def determine_worker_count(override: int | None = None) -> int:
+    """Compute how many worker threads should be used for the analysis."""
+
+    if override is not None:
+        return max(1, override)
+
+    logical_cpus = os.cpu_count()
+    if logical_cpus is None or logical_cpus < 1:
+        try:
+            import multiprocessing
+        except ImportError:  # pragma: no cover - fallback for limited envs
+            return 1
+        try:
+            logical_cpus = multiprocessing.cpu_count()
+        except NotImplementedError:
+            logical_cpus = 1
+
+    return max(1, logical_cpus)
+
+
+def copy_figures_to_export_dir(
+    figures: list[tuple[Path, str]], export_dir: Path
+) -> list[Path]:
+    """Copy generated figure files to a user-facing export directory."""
+
+    export_dir.mkdir(parents=True, exist_ok=True)
+    copied: list[Path] = []
+
+    for path, _ in figures:
+        if not path.exists():
+            continue
+        target = export_dir / path.name
+        shutil.copy2(path, target)
+        copied.append(target)
+
+    return copied
 
 
 def resolve_data_path() -> Path:
@@ -222,7 +303,7 @@ def _render_image_for_console(path: Path, max_width: int) -> Text | None:
     """Convert an image file into a Rich Text block using half-block characters."""
 
     try:
-        from PIL import Image
+        from PIL import Image, ImageEnhance
         from rich.color import Color
         from rich.style import Style
         from rich.text import Text
@@ -250,6 +331,9 @@ def _render_image_for_console(path: Path, max_width: int) -> Text | None:
         target_height += 1
 
     resized = rgb_image.resize((target_width, target_height), Image.LANCZOS)
+    if target_width < width:
+        resized = ImageEnhance.Sharpness(resized).enhance(1.6)
+        resized = ImageEnhance.Contrast(resized).enhance(1.05)
     text = Text()
 
     for y in range(0, target_height, 2):
@@ -405,10 +489,15 @@ def build_report(
     return summary_text + "\n"
 
 
-def main() -> None:
+def main(argv: Sequence[str] | None = None) -> None:
+    args = parse_args(argv)
+
     df = load_and_prepare_data()
 
-    with ThreadPoolExecutor() as executor:
+    worker_count = determine_worker_count(args.max_workers)
+    print(f"Detected {worker_count} logical processor(s); using {worker_count} worker threads.")
+
+    with ThreadPoolExecutor(max_workers=worker_count) as executor:
         chi_gender_future = executor.submit(run_chi_square, df, "Gender")
         chi_class_future = executor.submit(run_chi_square, df, "Class_Dept")
         chi_joined_future = executor.submit(run_chi_square, df, "Joined")
@@ -467,6 +556,18 @@ def main() -> None:
     print("\nVisualizations saved to:")
     for path, caption in figures:
         print(f"- {caption}: {path}")
+
+    if not args.skip_export:
+        export_dir = args.export_dir or DEFAULT_EXPORT_DIR
+        copied_paths = copy_figures_to_export_dir(figures, export_dir)
+        if copied_paths:
+            print("\nCopied figures to:")
+            for target in copied_paths:
+                print(f"- {target}")
+        else:
+            print("\nNo figures were copied because none were generated.")
+    else:
+        print("\nSkipping figure export as requested.")
 
     if display_figures_in_terminal(figures):
         print("\nDisplayed inline previews above for terminals that support 256-color or truecolor output.")
