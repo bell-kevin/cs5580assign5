@@ -9,7 +9,6 @@ import subprocess
 import sys
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
-from textwrap import dedent
 from typing import TYPE_CHECKING, Sequence
 
 if TYPE_CHECKING:
@@ -67,7 +66,6 @@ plt.rcParams.setdefault("figure.dpi", 120)
 
 SCRIPT_DIR = Path(__file__).resolve().parent
 DEFAULT_DATA_PATH = SCRIPT_DIR / "Titanic Crew.csv"
-REPORT_PATH = SCRIPT_DIR / "analysis_report.md"
 FIGURES_DIR = SCRIPT_DIR / "figures"
 FIGURES_DIR.mkdir(exist_ok=True)
 
@@ -632,70 +630,6 @@ def run_feature_selection(df: pd.DataFrame, n_features: int = 10) -> tuple[list[
     return rfe_features, kbest_features
 
 
-def build_report(
-    df: pd.DataFrame,
-    chi_gender: dict[str, float],
-    chi_class: dict[str, float],
-    chi_joined: dict[str, float],
-    anova_results: pd.DataFrame,
-    tukey: pairwise_tukeyhsd | None,
-    correlations: dict[str, float],
-    rfe_features: list[str],
-    kbest_features: list[str],
-) -> str:
-    """Assemble the markdown report summarizing all findings."""
-    summary_text = dedent(
-        f"""
-        # Titanic Crew EDA and Feature Selection
-
-        ## Data Preparation
-        * Removed the `URL` column and kept {len(df)} crew members with recorded outcomes.
-        * Survival outcomes were encoded as Lost (0) and Survived (1).
-
-        ## Chi-Squared Tests
-        * **Gender vs Survival**: χ² = {chi_gender['chi2']:.2f} (df = {chi_gender['dof']}), p = {chi_gender['p_value']:.4g}.
-        * **Class/Dept vs Survival**: χ² = {chi_class['chi2']:.2f} (df = {chi_class['dof']}), p = {chi_class['p_value']:.4g}.
-        * **Joined vs Survival**: χ² = {chi_joined['chi2']:.2f} (df = {chi_joined['dof']}), p = {chi_joined['p_value']:.4g}.
-
-        Gender and crew department show statistically significant associations with survival, while joining location does not differ between the lost and saved crew members.
-
-        ## ANOVA (Age by Department)
-        The ANOVA testing age differences across departments yielded F = {anova_results.loc['C(Class_Dept)', 'F']:.2f} with p = {anova_results.loc['C(Class_Dept)', 'PR(>F)']:.4g}.
-        {"Tukey's HSD identified statistically distinct department pairs (see table below)." if tukey is not None else "No post-hoc test was performed because the ANOVA was not statistically significant at α = 0.05."}
-
-        ## Age and Survival Correlations
-        * Pearson r = {correlations['pearson_r']:.3f} (p = {correlations['pearson_p']:.4g})
-        * Spearman ρ = {correlations['spearman_r']:.3f} (p = {correlations['spearman_p']:.4g})
-
-        ## Feature Selection – Part 1 Interpretation
-        Before applying automated feature selection I would focus on:
-        1. **Gender** – survival was markedly higher for women, as confirmed by the chi-squared test and bar plot.
-        2. **Class/Dept** – departments showed wide survival gaps, and the ANOVA/Tukey tests revealed age structure differences that may interact with duty assignments.
-
-        Joined port and age showed little direct association with survival, so I would down-weight them at this stage.
-
-        ## Feature Selection – Model-Based Methods
-        * **RFE Top Features**:
-          - {"\n          - ".join(rfe_features)}
-        * **SelectKBest Top Features**:
-          - {"\n          - ".join(kbest_features)}
-
-        ## Feature Recommendation (Combined Insight)
-        Synthesizing the hypothesis tests and the model-based selectors, I recommend prioritizing:
-        * **Gender and Class/Dept** – statistically significant in the chi-squared testing and visually distinct survival rates.
-        * **Lifeboat assignments (Boat indicators)** – repeatedly surfaced in SelectKBest and RFE, signalling that access to specific boats captured crucial survival structure.
-        * **Occupation and Joining Port** – crew roles such as able seamen and firemen, along with Belfast joiners, were highlighted by RFE, pointing to operational responsibilities tied to survival.
-        * **Age-related variables (Age/Born/Died)** – while marginal alone, these features appeared in both selectors and may capture seniority or experience once combined with duty assignments.
-        """
-    ).strip()
-
-    if tukey is not None:
-        tukey_summary = tukey.summary().as_text()
-        summary_text += "\n\n### Tukey HSD Results\n\n``" + tukey_summary + "```"
-
-    return summary_text + "\n"
-
-
 def main(argv: Sequence[str] | None = None) -> None:
     args = parse_args(argv)
 
@@ -721,21 +655,11 @@ def main(argv: Sequence[str] | None = None) -> None:
 
     figures = make_visualizations(df)
 
-    report = build_report(
-        df,
-        chi_gender,
-        chi_class,
-        chi_joined,
-        anova_results,
-        tukey,
-        correlations,
-        rfe_features,
-        kbest_features,
+    print("\n=== Summary ===")
+    print(
+        "Generated exploratory analysis statistics and feature selection rankings. "
+        "Refer to the detailed tables and lists below for the full results."
     )
-
-    REPORT_PATH.write_text(report, encoding="utf-8")
-
-    print(report)
 
     print("\n=== Chi-Squared Contingency Tables ===")
     for result in (chi_gender, chi_class, chi_joined):
