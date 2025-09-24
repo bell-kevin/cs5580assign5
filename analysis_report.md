@@ -59,7 +59,7 @@ Synthesizing the hypothesis tests and the model-based selectors, I recommend pri
 
 ### Tukey HSD Results
 
-``                           Multiple Comparison of Means - Tukey HSD, FWER=0.05                           
+```                           Multiple Comparison of Means - Tukey HSD, FWER=0.05                           
 =========================================================================================================
              group1                           group2              meandiff p-adj   lower    upper  reject
 ---------------------------------------------------------------------------------------------------------
