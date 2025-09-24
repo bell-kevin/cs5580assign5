@@ -60,19 +60,77 @@ from statsmodels.stats.multicomp import pairwise_tukeyhsd
 
 sns.set_theme(style="whitegrid")
 
+DEFAULT_FIGURE_DPI = max(300, int(os.getenv("TITANIC_FIGURE_DPI", "450")))
+plt.rcParams["savefig.dpi"] = DEFAULT_FIGURE_DPI
+plt.rcParams.setdefault("figure.dpi", 120)
+
 SCRIPT_DIR = Path(__file__).resolve().parent
 DEFAULT_DATA_PATH = SCRIPT_DIR / "Titanic Crew.csv"
 REPORT_PATH = SCRIPT_DIR / "analysis_report.md"
 FIGURES_DIR = SCRIPT_DIR / "figures"
 FIGURES_DIR.mkdir(exist_ok=True)
 
+
+def _expand_path(value: str) -> Path:
+    """Expand environment variables and user markers within *value*."""
+
+    expanded = Path(os.path.expandvars(os.path.expanduser(value)))
+
+    if sys.platform.startswith("linux") and "WSL_DISTRO_NAME" in os.environ:
+        parts = expanded.parts
+        if parts and parts[0].endswith(":") and len(parts[0]) == 2 and parts[0][0].isalpha():
+            expanded = Path("/mnt") / parts[0][0].lower() / Path(*parts[1:])
+
+    return expanded.resolve()
+
+
+def resolve_default_export_dir() -> Path:
+    """Return a sensible default directory on the client machine for exports."""
+
+    env_override = os.getenv("TITANIC_EXPORT_DIR")
+    if env_override:
+        return _expand_path(env_override)
+
+    userprofile = os.environ.get("USERPROFILE")
+    roots: list[Path] = []
+    if userprofile:
+        roots.append(Path(userprofile))
+    roots.append(Path.home())
+    if "WSL_DISTRO_NAME" in os.environ and userprofile:
+        roots.insert(0, Path(userprofile))
+
+    base_candidates: list[Path] = []
+
+    xdg_pictures = os.getenv("XDG_PICTURES_DIR")
+    if xdg_pictures:
+        base_candidates.append(_expand_path(xdg_pictures))
+
+    for root in roots:
+        base_candidates.extend(
+            [
+                root / "Pictures",
+                root / "Downloads",
+                root / "Documents",
+                root / "figures",
+            ]
+        )
+
+    for base in base_candidates:
+        parent = base.parent if base.parent != base else base
+        if parent.exists():
+            return base / "titanic_crew_analysis"
+
+    return Path.cwd() / "figures" / "titanic_crew_analysis"
+
+
+DEFAULT_EXPORT_DIR = resolve_default_export_dir()
+STANDARD_FIGSIZE = (8, 5)
+
 try:
     TERMINAL_PREVIEW_MAX_WIDTH = int(os.getenv("TITANIC_PREVIEW_MAX_WIDTH", "120"))
 except ValueError:
     TERMINAL_PREVIEW_MAX_WIDTH = 120
 TERMINAL_PREVIEW_MAX_WIDTH = max(40, TERMINAL_PREVIEW_MAX_WIDTH)
-
-DEFAULT_EXPORT_DIR = Path.home() / "figures" / "titanic_crew_analysis"
 
 
 def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
@@ -90,7 +148,7 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
         default=None,
         help=(
             "Directory on the local machine where the generated figures should "
-            "be copied. Defaults to ~/figures/titanic_crew_analysis."
+            f"be copied. Defaults to '{DEFAULT_EXPORT_DIR}'."
         ),
     )
     parser.add_argument(
@@ -142,8 +200,15 @@ def copy_figures_to_export_dir(
         if not path.exists():
             continue
         target = export_dir / path.name
-        shutil.copy2(path, target)
-        copied.append(target)
+        if path.resolve() == target.resolve():
+            copied.append(target)
+            continue
+        try:
+            shutil.copy2(path, target)
+        except shutil.SameFileError:
+            copied.append(target)
+        else:
+            copied.append(target)
 
     return copied
 
@@ -235,7 +300,7 @@ def make_visualizations(df: pd.DataFrame) -> list[tuple[Path, str]]:
         .mean()
         .sort_values(ascending=False)
     )
-    fig, ax = plt.subplots(figsize=(6, 4))
+    fig, ax = plt.subplots(figsize=STANDARD_FIGSIZE)
     sns.barplot(x=gender_rates.index, y=gender_rates.values, ax=ax, color="#4c72b0")
     ax.set_ylabel("Survival Rate")
     ax.set_xlabel("Gender")
@@ -244,8 +309,8 @@ def make_visualizations(df: pd.DataFrame) -> list[tuple[Path, str]]:
     for container in ax.containers:
         ax.bar_label(container, fmt="{:.2f}")
     path = FIGURES_DIR / "survival_rate_by_gender.png"
-    fig.tight_layout()
-    fig.savefig(path, dpi=300)
+    fig.tight_layout(pad=1.2)
+    fig.savefig(path, dpi=DEFAULT_FIGURE_DPI, bbox_inches="tight")
     plt.close(fig)
     figure_entries.append((path, "Survival Rate by Gender"))
 
@@ -256,7 +321,7 @@ def make_visualizations(df: pd.DataFrame) -> list[tuple[Path, str]]:
         .mean()
         .sort_values(ascending=False)
     )
-    fig, ax = plt.subplots(figsize=(8, max(4, len(dept_rates) * 0.3)))
+    fig, ax = plt.subplots(figsize=(9, max(4.5, len(dept_rates) * 0.35)))
     sns.barplot(y=dept_rates.index, x=dept_rates.values, ax=ax, color="#55a868")
     ax.set_xlabel("Survival Rate")
     ax.set_ylabel("Class/Department")
@@ -265,20 +330,20 @@ def make_visualizations(df: pd.DataFrame) -> list[tuple[Path, str]]:
     for container in ax.containers:
         ax.bar_label(container, fmt="{:.2f}")
     path = FIGURES_DIR / "survival_rate_by_department.png"
-    fig.tight_layout()
-    fig.savefig(path, dpi=300)
+    fig.tight_layout(pad=1.2)
+    fig.savefig(path, dpi=DEFAULT_FIGURE_DPI, bbox_inches="tight")
     plt.close(fig)
     figure_entries.append((path, "Survival Rate by Crew Department"))
 
     # Visualization 3: age distribution by survival status
-    fig, ax = plt.subplots(figsize=(6, 4))
+    fig, ax = plt.subplots(figsize=STANDARD_FIGSIZE)
     sns.violinplot(data=df, x="Survival_Label", y="Age", ax=ax, inner="quartile")
     ax.set_xlabel("Survival Outcome")
     ax.set_ylabel("Age")
     ax.set_title("Crew Age Distribution by Survival Status")
     path = FIGURES_DIR / "age_distribution_by_survival.png"
-    fig.tight_layout()
-    fig.savefig(path, dpi=300)
+    fig.tight_layout(pad=1.2)
+    fig.savefig(path, dpi=DEFAULT_FIGURE_DPI, bbox_inches="tight")
     plt.close(fig)
     figure_entries.append((path, "Crew Age Distribution by Survival Status"))
 
@@ -287,12 +352,12 @@ def make_visualizations(df: pd.DataFrame) -> list[tuple[Path, str]]:
         df.dropna(subset=["Gender", "Class_Dept"])
         .pivot_table(values="Survived_Binary", index="Class_Dept", columns="Gender", aggfunc="mean")
     )
-    fig, ax = plt.subplots(figsize=(6, max(4, len(pivot) * 0.3)))
+    fig, ax = plt.subplots(figsize=(7.5, max(4.5, len(pivot) * 0.35)))
     sns.heatmap(pivot, annot=True, fmt=".2f", cmap="viridis", ax=ax)
     ax.set_title("Survival Rate by Department and Gender")
     path = FIGURES_DIR / "survival_rate_heatmap.png"
-    fig.tight_layout()
-    fig.savefig(path, dpi=300)
+    fig.tight_layout(pad=1.1)
+    fig.savefig(path, dpi=DEFAULT_FIGURE_DPI, bbox_inches="tight")
     plt.close(fig)
     figure_entries.append((path, "Survival Rate by Department and Gender"))
 
@@ -331,9 +396,9 @@ def _render_image_for_console(path: Path, max_width: int) -> Text | None:
         target_height += 1
 
     resized = rgb_image.resize((target_width, target_height), Image.LANCZOS)
-    if target_width < width:
-        resized = ImageEnhance.Sharpness(resized).enhance(1.6)
-        resized = ImageEnhance.Contrast(resized).enhance(1.05)
+    if target_width < width or target_height < height:
+        resized = ImageEnhance.Sharpness(resized).enhance(1.8)
+        resized = ImageEnhance.Contrast(resized).enhance(1.1)
     text = Text()
 
     for y in range(0, target_height, 2):
