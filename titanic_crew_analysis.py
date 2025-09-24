@@ -151,6 +151,16 @@ def _parse_preview_max_width(value: str | None) -> int | None:
 TERMINAL_PREVIEW_MAX_WIDTH = _parse_preview_max_width(os.getenv("TITANIC_PREVIEW_MAX_WIDTH"))
 
 
+def _parse_env_flag(name: str, default: bool = False) -> bool:
+    """Return ``True`` if the environment variable *name* is truthy."""
+
+    value = os.getenv(name)
+    if value is None:
+        return default
+
+    return value.strip().lower() in {"1", "true", "yes", "on"}
+
+
 def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     """Return the parsed command-line arguments for the analysis script."""
 
@@ -182,6 +192,23 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
             "Override the number of worker threads used for parallel analysis "
             "steps. By default the script uses the detected logical CPU count."
         ),
+    )
+    parser.add_argument(
+        "--force-terminal-preview",
+        dest="force_terminal_preview",
+        action="store_true",
+        default=_parse_env_flag("TITANIC_FORCE_PREVIEW"),
+        help=(
+            "Render figure previews in the terminal even if Rich thinks the "
+            "current console is unsupported. This mirrors the "
+            "TITANIC_FORCE_PREVIEW environment variable."
+        ),
+    )
+    parser.add_argument(
+        "--no-force-terminal-preview",
+        dest="force_terminal_preview",
+        action="store_false",
+        help="Disable forced inline previews when the environment variable enables them.",
     )
     return parser.parse_args(argv)
 
@@ -465,22 +492,47 @@ def _render_image_for_console(path: Path, max_width: int) -> list[Text] | None:
     return segments
 
 
-def display_figures_in_terminal(figures: list[tuple[Path, str]]) -> bool:
-    """Attempt to render generated figures directly in the terminal."""
+def display_figures_in_terminal(
+    figures: list[tuple[Path, str]], *, force_preview: bool = False
+) -> tuple[bool, str | None]:
+    """Attempt to render generated figures directly in the terminal.
+
+    Parameters
+    ----------
+    figures:
+        Collection of ``(Path, caption)`` pairs for the generated figures.
+    force_preview:
+        When ``True`` the function skips several safety checks so that callers
+        can attempt a preview even if Rich reports limited terminal support.
+
+    Returns
+    -------
+    tuple[bool, str | None]
+        A tuple containing a boolean indicating whether any previews were
+        rendered and an optional explanation describing why previews were
+        skipped.
+    """
 
     try:
         from rich.align import Align
         from rich.console import Console
     except ImportError:
-        return False
+        return False, "Rich is not installed."
 
-    console = Console()
+    console_kwargs: dict[str, object] = {}
+    if force_preview:
+        console_kwargs.update({"force_terminal": True, "color_system": "truecolor"})
 
-    if not console.is_terminal or console.is_dumb_terminal:
-        return False
+    console = Console(**console_kwargs)
 
-    if console.color_system not in {"256", "truecolor"}:
-        return False
+    if not force_preview and (not console.is_terminal or console.is_dumb_terminal):
+        return False, "The current output target is not an interactive terminal."
+
+    if not force_preview and console.color_system not in {"256", "truecolor"}:
+        return (
+            False,
+            "Terminal color support is limited; set --force-terminal-preview to override.",
+        )
 
     max_width = max(1, console.size.width - 4)
     rendered_any = False
@@ -505,7 +557,10 @@ def display_figures_in_terminal(figures: list[tuple[Path, str]]) -> bool:
     if rendered_any:
         console.rule()
 
-    return rendered_any
+    if rendered_any:
+        return True, None
+
+    return False, "No generated figures were suitable for inline rendering."
 
 
 def run_feature_selection(df: pd.DataFrame, n_features: int = 10) -> tuple[list[str], list[str]]:
@@ -690,12 +745,19 @@ def main(argv: Sequence[str] | None = None) -> None:
     else:
         print("\nSkipping figure export as requested.")
 
-    if display_figures_in_terminal(figures):
+    rendered, preview_reason = display_figures_in_terminal(
+        figures, force_preview=args.force_terminal_preview
+    )
+    if rendered:
         print("\nDisplayed inline previews above for terminals that support 256-color or truecolor output.")
     else:
-        print("\nTip: open the PNG files directly or run this script in a terminal with rich color support for inline previews.")
+        reason_suffix = f" (Reason: {preview_reason})" if preview_reason else ""
+        print(
+            "\nTip: open the PNG files directly or run this script in a terminal with rich color "
+            f"support for inline previews.{reason_suffix}"
+        )
 
-    print("\nAnalysis complete!")
+    print("\nAnalysis Complete!")
 
 
 if __name__ == "__main__":
