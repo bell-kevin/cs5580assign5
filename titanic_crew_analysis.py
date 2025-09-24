@@ -53,8 +53,8 @@ sns.set_theme(style="whitegrid")
 
 SCRIPT_DIR = Path(__file__).resolve().parent
 DEFAULT_DATA_PATH = SCRIPT_DIR / "Titanic Crew.csv"
-REPORT_PATH = Path("analysis_report.md")
-FIGURES_DIR = Path("figures")
+REPORT_PATH = SCRIPT_DIR / "analysis_report.md"
+FIGURES_DIR = SCRIPT_DIR / "figures"
 FIGURES_DIR.mkdir(exist_ok=True)
 
 
@@ -339,6 +339,8 @@ def main() -> None:
     )
 
     REPORT_PATH.write_text(report, encoding="utf-8")
+
+    print("Analysis complete!")
 
 
 if __name__ == "__main__":
