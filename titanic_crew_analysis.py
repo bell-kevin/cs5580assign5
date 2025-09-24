@@ -382,8 +382,15 @@ def make_visualizations(df: pd.DataFrame) -> list[tuple[Path, str]]:
     return figure_entries
 
 
-def _render_image_for_console(path: Path, max_width: int) -> Text | None:
-    """Convert an image file into a Rich Text block using half-block characters."""
+def _render_image_for_console(path: Path, max_width: int) -> list[Text] | None:
+    """Return Rich ``Text`` blocks representing the image suitable for terminals.
+
+    The renderer keeps images sharp by dividing them into vertical segments when
+    the available terminal width is narrower than the original figure. Each
+    segment is rendered independently so no additional down-scaling is
+    performed, which prevents the blur that results from squeezing wide images
+    into a single console-width preview.
+    """
 
     try:
         from PIL import Image, ImageEnhance, ImageFilter
@@ -409,33 +416,53 @@ def _render_image_for_console(path: Path, max_width: int) -> Text | None:
     if width == 0 or height == 0:
         return None
 
-    scale = min(1.0, preview_width / float(width))
-    target_width = max(1, int(width * scale))
-    target_height = max(2, int(height * scale))
-    if target_height % 2:
-        target_height += 1
+    def _image_to_text(image: "Image.Image") -> Text:
+        """Convert *image* into a ``Text`` block without unnecessary down-scaling."""
 
-    resized = rgb_image.resize((target_width, target_height), Image.LANCZOS)
-    if target_width < width or target_height < height:
-        resized = resized.filter(ImageFilter.UnsharpMask(radius=0.6, percent=180, threshold=2))
-        resized = ImageEnhance.Sharpness(resized).enhance(1.8)
-        resized = ImageEnhance.Contrast(resized).enhance(1.15)
-        resized = ImageEnhance.Color(resized).enhance(1.05)
-    text = Text()
+        seg_width, seg_height = image.size
+        scale = min(1.0, preview_width / float(seg_width))
+        target_width = max(1, int(seg_width * scale))
+        target_height = max(2, int(seg_height * scale))
+        if target_height % 2:
+            target_height += 1
 
-    for y in range(0, target_height, 2):
-        for x in range(target_width):
-            top_r, top_g, top_b = resized.getpixel((x, y))
-            bottom_r, bottom_g, bottom_b = resized.getpixel((x, y + 1))
-            style = Style(
-                color=Color.from_rgb(top_r, top_g, top_b),
-                bgcolor=Color.from_rgb(bottom_r, bottom_g, bottom_b),
+        resized = image.resize((target_width, target_height), Image.LANCZOS)
+        if target_width < seg_width or target_height < seg_height:
+            resized = resized.filter(
+                ImageFilter.UnsharpMask(radius=0.6, percent=180, threshold=2)
             )
-            text.append("▀", style=style)
-        if y + 2 < target_height:
-            text.append("\n")
+            resized = ImageEnhance.Sharpness(resized).enhance(1.8)
+            resized = ImageEnhance.Contrast(resized).enhance(1.15)
+            resized = ImageEnhance.Color(resized).enhance(1.05)
 
-    return text
+        text = Text()
+        for y in range(0, target_height, 2):
+            for x in range(target_width):
+                top_r, top_g, top_b = resized.getpixel((x, y))
+                bottom_r, bottom_g, bottom_b = resized.getpixel((x, y + 1))
+                style = Style(
+                    color=Color.from_rgb(top_r, top_g, top_b),
+                    bgcolor=Color.from_rgb(bottom_r, bottom_g, bottom_b),
+                )
+                text.append("▀", style=style)
+            if y + 2 < target_height:
+                text.append("\n")
+
+        return text
+
+    segment_width = min(preview_width, width)
+    if segment_width <= 0:
+        return None
+
+    segments: list[Text] = []
+    for left in range(0, width, segment_width):
+        right = min(left + segment_width, width)
+        # ``crop`` returns a view when possible, so convert to ensure independent
+        # processing for filters without affecting the original image object.
+        segment_image = rgb_image.crop((left, 0, right, height)).copy()
+        segments.append(_image_to_text(segment_image))
+
+    return segments
 
 
 def display_figures_in_terminal(figures: list[tuple[Path, str]]) -> bool:
@@ -461,11 +488,18 @@ def display_figures_in_terminal(figures: list[tuple[Path, str]]) -> bool:
     for path, caption in figures:
         if not path.exists():
             continue
-        text_block = _render_image_for_console(path, max_width)
-        if text_block is None:
+        text_blocks = _render_image_for_console(path, max_width)
+        if not text_blocks:
             continue
         console.rule(caption)
-        console.print(Align.center(text_block))
+        if len(text_blocks) > 1:
+            for index, block in enumerate(text_blocks, start=1):
+                console.print(f"[dim](Segment {index}/{len(text_blocks)})[/dim]")
+                console.print(Align.center(block))
+                if index != len(text_blocks):
+                    console.print()
+        else:
+            console.print(Align.center(text_blocks[0]))
         rendered_any = True
 
     if rendered_any:
