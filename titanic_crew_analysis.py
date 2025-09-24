@@ -258,6 +258,37 @@ def copy_figures_to_export_dir(
     return copied
 
 
+def open_directory(path: Path) -> tuple[bool, str | None]:
+    """Attempt to open *path* with the platform's default file manager."""
+
+    if not path.exists():
+        return False, "Directory does not exist."
+
+    try:
+        if "WSL_DISTRO_NAME" in os.environ:
+            wslview = shutil.which("wslview")
+            if wslview:
+                subprocess.Popen([wslview, str(path)])
+                return True, None
+
+        if sys.platform.startswith("win"):
+            os.startfile(path)  # type: ignore[attr-defined]
+            return True, None
+
+        if sys.platform == "darwin":
+            subprocess.Popen(["open", str(path)])
+            return True, None
+
+        opener = shutil.which("xdg-open")
+        if opener:
+            subprocess.Popen([opener, str(path)])
+            return True, None
+    except Exception as exc:  # pragma: no cover - platform dependent
+        return False, str(exc)
+
+    return False, "No known directory opener available."
+
+
 def resolve_data_path() -> Path:
     """Return the most appropriate path to the Titanic crew dataset."""
 
@@ -742,6 +773,16 @@ def main(argv: Sequence[str] | None = None) -> None:
                 print(f"- {target}")
         else:
             print("\nNo figures were copied because none were generated.")
+
+        opened, open_reason = open_directory(export_dir)
+        if opened:
+            print(f"\nOpened export directory in the system file manager: {export_dir}")
+        else:
+            reason_suffix = f" (Reason: {open_reason})" if open_reason else ""
+            print(
+                "\nTip: open the export directory manually to review the figures"
+                f" at {export_dir}.{reason_suffix}"
+            )
     else:
         print("\nSkipping figure export as requested.")
 
