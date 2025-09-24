@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import importlib.util
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -50,15 +51,42 @@ from statsmodels.stats.multicomp import pairwise_tukeyhsd
 
 sns.set_theme(style="whitegrid")
 
-DATA_PATH = Path("Titanic Crew.csv")
+SCRIPT_DIR = Path(__file__).resolve().parent
+DEFAULT_DATA_PATH = SCRIPT_DIR / "Titanic Crew.csv"
 REPORT_PATH = Path("analysis_report.md")
 FIGURES_DIR = Path("figures")
 FIGURES_DIR.mkdir(exist_ok=True)
 
 
+def resolve_data_path() -> Path:
+    """Return the most appropriate path to the Titanic crew dataset."""
+
+    env_override = os.getenv("TITANIC_CREW_CSV")
+    candidates = []
+    if env_override:
+        candidates.append(Path(env_override))
+
+    candidates.extend(
+        [
+            DEFAULT_DATA_PATH,
+            Path.cwd() / "Titanic Crew.csv",
+        ]
+    )
+
+    for candidate in candidates:
+        if candidate.is_file():
+            return candidate
+
+    raise FileNotFoundError(
+        "Could not locate 'Titanic Crew.csv'. Provide the dataset via the "
+        "TITANIC_CREW_CSV environment variable or place it alongside the script."
+    )
+
+
 def load_and_prepare_data() -> pd.DataFrame:
     """Load the crew data, drop unused columns, and filter for known outcomes."""
-    df = pd.read_csv(DATA_PATH)
+    data_path = resolve_data_path()
+    df = pd.read_csv(data_path)
     if "URL" in df.columns:
         df = df.drop(columns=["URL"])
     outcome_map = {"LOST": "Lost", "SAVED": "Survived", "SURVIVED": "Survived"}
