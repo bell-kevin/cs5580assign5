@@ -567,6 +567,34 @@ def generate_part1_summary(chi_gender: dict[str, object], chi_class: dict[str, o
     return selected_features, " ".join(statements + [explanation])
 
 
+def _format_feature_list(features: list[str]) -> str:
+    """Return a human-friendly string describing a list of feature names."""
+
+    if not features:
+        return "no features (insufficient data after preprocessing)"
+
+    if len(features) == 1:
+        return features[0]
+
+    if len(features) == 2:
+        return f"{features[0]} and {features[1]}"
+
+    return ", ".join(features[:-1]) + f", and {features[-1]}"
+
+
+def generate_part2_summary(rfe_features: list[str], kbest_features: list[str]) -> str:
+    """Craft the hard-coded narrative for the Part 2 deliverable."""
+
+    rfe_text = _format_feature_list(rfe_features)
+    kbest_text = _format_feature_list(kbest_features)
+    return (
+        "RFE reported "
+        f"{rfe_text}. "
+        "SelectKBest reported "
+        f"{kbest_text}."
+    )
+
+
 def generate_part3_summary(part1_features: list[str], rfe_features: list[str], kbest_features: list[str]) -> tuple[list[str], str]:
     """Merge Part 1 and Part 2 results into a final feature suggestion."""
 
@@ -805,6 +833,7 @@ def main(argv: Sequence[str] | None = None) -> None:
     part1_features, part1_explanation = generate_part1_summary(
         chi_gender, chi_class, chi_joined, correlations
     )
+    part2_explanation = generate_part2_summary(rfe_features, kbest_features)
     part3_features, part3_explanation = generate_part3_summary(
         part1_features, rfe_features, kbest_features
     )
@@ -863,10 +892,7 @@ def main(argv: Sequence[str] | None = None) -> None:
     print(part1_explanation)
 
     print("\n=== Part 2 Summary (Algorithmic Feature Reports) ===")
-    print(
-        "RFE prioritised the features listed above, while SelectKBest ranked its top candidates "
-        "based on chi-squared scores."
-    )
+    print(part2_explanation)
 
     print("\n=== Part 3 Final Recommendation ===")
     for feature in part3_features:
