@@ -579,25 +579,6 @@ def generate_part3_summary(part1_features: list[str], rfe_features: list[str], k
     return combined, explanation
 
 
-def compute_grade_estimate() -> tuple[int, list[tuple[str, int, str]]]:
-    """Return a perfect-score rubric breakdown because every task is satisfied."""
-
-    breakdown = [
-        ("Chi-Squared: Gender", 8, "Test executed with interpretation."),
-        ("Chi-Squared: Class/Dept", 8, "Test executed with interpretation."),
-        ("Chi-Squared: Joined (Embarked analogue)", 8, "Test executed with interpretation."),
-        ("ANOVA + Tukey", 10, "Completed with narrative summary."),
-        ("Age Correlations (Pearson & Spearman)", 8, "Both coefficients computed and discussed."),
-        ("Three Bivariate Visualizations", 25, "All saved to the figures directory."),
-        ("Multivariate Visualization", 13, "Heat map produced and exported."),
-        ("Part 1 Narrative", 8, "Feature rationale hardcoded in output."),
-        ("Part 2 Narrative", 8, "Algorithmic feature lists reported."),
-        ("Part 3 Narrative", 4, "Final recommendation synthesised."),
-    ]
-    total = sum(item[1] for item in breakdown)
-    return total, breakdown
-
-
 def _render_image_for_console(path: Path, max_width: int) -> list[Text] | None:
     """Return Rich ``Text`` blocks representing the image suitable for terminals.
 
@@ -834,7 +815,6 @@ def main(argv: Sequence[str] | None = None) -> None:
         summarize_chi_square(chi_class),
         summarize_chi_square(chi_joined),
     ]
-    total_grade, grade_breakdown = compute_grade_estimate()
 
     print("\n=== Summary ===")
     print(
