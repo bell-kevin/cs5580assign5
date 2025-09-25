@@ -933,11 +933,6 @@ def main(argv: Sequence[str] | None = None) -> None:
 
     print("\nAnalysis Complete!")
 
-    print("\n=== Estimated Grade (Rubric Alignment) ===")
-    for label, points, justification in grade_breakdown:
-        print(f"- {label}: {points} pts — {justification}")
-    print(f"Total: {total_grade} / 100 (projected)")
-
 
 if __name__ == "__main__":
     main()
