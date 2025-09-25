@@ -508,6 +508,15 @@ def summarize_chi_square(result: dict[str, object]) -> str:
         f"The chi-squared test for {column!r} (χ²={chi2:.2f}, df={dof}, p={p_value:.4g}) is {significance}."
     ]
 
+    if p_value < 0.05:
+        explanation.append(
+            "This means survival outcomes shift across the categories for this feature instead of being evenly distributed."
+        )
+    else:
+        explanation.append(
+            "This means the survival split is effectively independent of this feature in the crew data."
+        )
+
     if survived_col is not None:
         rates = contingency[survived_col] / contingency.sum(axis=1)
         rates = rates.sort_values(ascending=False)
@@ -536,11 +545,13 @@ def summarize_anova(anova_results: pd.DataFrame, tukey: pairwise_tukeyhsd | None
 
     if p_value < 0.05:
         explanation.append(
-            "Age distributions differ across departments; Tukey's HSD pinpoints the specific "
-            "department pairs with significant gaps (see summary above)."
+            "Age distributions differ across departments, so a crew member's assignment lines up with a distinct age profile; "
+            "Tukey's HSD pinpoints the specific department pairs with significant gaps (see summary above)."
         )
     else:
-        explanation.append("No department shows a statistically distinct age distribution.")
+        explanation.append(
+            "No department shows a statistically distinct age distribution, so age alone does not distinguish departments."
+        )
 
     if tukey is not None:
         explanation.append("Tukey HSD output lists the department pairs with significant mean age gaps.")
@@ -603,8 +614,11 @@ def generate_part1_summary(
         f"Part 1 Recommendation: Focus on {format_feature_label(gender_col)}, "
         f"{format_feature_label(class_col)}, {format_feature_label('Age')}, and {format_feature_label(joined_col)}. "
         f"{format_feature_label(gender_col)} and {format_feature_label(class_col)} show the strongest survival rate contrasts "
-        "in the chi-squared tests, the age correlation highlights a directional effect, and "
-        f"{format_feature_label(joined_col)} captures boarding context even when the association is weak."
+        "in the chi-squared tests, meaning the odds of living or dying truly change between their categories. "
+        "Age carries a directional correlation with survival, so including it captures the gradual shift in outcomes across the "
+        "crew's lifespan. "
+        f"{format_feature_label(joined_col)} keeps the boarding context represented because even a weaker association still helps "
+        "us flag where survival patterns stay stable versus where they fluctuate."
     )
 
     return selected_features, " ".join(statements + [explanation])
@@ -632,9 +646,9 @@ def generate_part2_summary(rfe_features: list[str], kbest_features: list[str]) -
     kbest_text = _format_feature_list(kbest_features)
     return (
         "RFE reported "
-        f"{rfe_text}. "
+        f"{rfe_text}, highlighting the inputs that most improved logistic-regression accuracy when other fields were peeled away. "
         "SelectKBest reported "
-        f"{kbest_text}."
+        f"{kbest_text}, reflecting the columns with the strongest chi-squared scores against survival."
     )
 
 
@@ -644,8 +658,9 @@ def generate_part3_summary(part1_features: list[str], rfe_features: list[str], k
     combined = list(dict.fromkeys(part1_features + rfe_features + kbest_features))
     explanation = (
         "Part 3 Synthesis: Combining domain-driven picks with algorithmic rankings keeps the interpretable "
-        f"signals ({', '.join(part1_features)}) while also incorporating the high-value encoded indicators "
-        "surfaced by RFE and SelectKBest."
+        f"signals ({', '.join(part1_features)}) that we know change survival odds while also incorporating the "
+        "high-value encoded indicators surfaced by RFE and SelectKBest so the final model balances explanation and "
+        "predictive strength."
     )
     return combined, explanation
 
