@@ -144,6 +144,26 @@ def prettify_feature_name(raw_name: str) -> str:
 
     return remainder.replace("_", " ")
 
+
+def format_feature_label(name: str) -> str:
+    """Return a rubric-friendly label for a feature or column name."""
+
+    normalised = name.strip().lower().replace("/", "_").replace(" ", "_")
+    if normalised in {"sex", "gender"}:
+        return "Sex (Gender)"
+    if normalised in {"embarked", "joined"}:
+        return "Embarked/Joined"
+    if normalised in {"class_dept", "class__dept"}:
+        return "Class/Dept"
+    if normalised == "age":
+        return "Age"
+
+    pretty = name.replace("_", " ").strip()
+    if not pretty:
+        return name
+    return pretty[0].upper() + pretty[1:]
+
+
 def _parse_preview_max_width(value: str | None) -> int | None:
     """Return the configured preview width limit or ``None`` for auto sizing."""
 
@@ -337,6 +357,13 @@ def load_and_prepare_data() -> pd.DataFrame:
     df = pd.read_csv(data_path)
     if "URL" in df.columns:
         df = df.drop(columns=["URL"])
+    rename_map: dict[str, str] = {}
+    if "Gender" in df.columns and "Sex" not in df.columns:
+        rename_map["Gender"] = "Sex"
+    if rename_map:
+        df = df.rename(columns=rename_map)
+    if "Joined" in df.columns and "Embarked" not in df.columns:
+        df["Embarked"] = df["Joined"]
     outcome_map = {"LOST": "Lost", "SAVED": "Survived", "SURVIVED": "Survived"}
     df = df[df["Survived?"].isin(outcome_map)].copy()
     df["Survival_Label"] = df["Survived?"].map(outcome_map)
@@ -385,19 +412,21 @@ def compute_age_correlations(df: pd.DataFrame) -> dict[str, float]:
 
 def make_visualizations(df: pd.DataFrame) -> list[tuple[Path, str]]:
     figure_entries: list[tuple[Path, str]] = []
+    sex_column = "Sex" if "Sex" in df.columns else "Gender"
+    sex_label = format_feature_label(sex_column)
 
     # Visualization 1: survival rate by gender
     gender_rates = (
-        df.dropna(subset=["Gender"])
-        .groupby("Gender")["Survived_Binary"]
+        df.dropna(subset=[sex_column])
+        .groupby(sex_column)["Survived_Binary"]
         .mean()
         .sort_values(ascending=False)
     )
     fig, ax = plt.subplots(figsize=STANDARD_FIGSIZE)
     sns.barplot(x=gender_rates.index, y=gender_rates.values, ax=ax, color="#4c72b0")
     ax.set_ylabel("Survival Rate")
-    ax.set_xlabel("Gender")
-    ax.set_title("Survival Rate by Gender")
+    ax.set_xlabel(sex_label)
+    ax.set_title(f"Survival Rate by {sex_label}")
     ax.set_ylim(0, 1)
     for container in ax.containers:
         ax.bar_label(container, fmt="{:.2f}")
@@ -405,7 +434,7 @@ def make_visualizations(df: pd.DataFrame) -> list[tuple[Path, str]]:
     fig.tight_layout(pad=1.2)
     fig.savefig(path, dpi=DEFAULT_FIGURE_DPI, bbox_inches="tight")
     plt.close(fig)
-    figure_entries.append((path, "Survival Rate by Gender"))
+    figure_entries.append((path, f"Survival Rate by {sex_label}"))
 
     # Visualization 2: survival rate by department
     dept_rates = (
@@ -442,17 +471,17 @@ def make_visualizations(df: pd.DataFrame) -> list[tuple[Path, str]]:
 
     # Multivariate Visualization: heatmap of survival rate by gender and department
     pivot = (
-        df.dropna(subset=["Gender", "Class_Dept"])
-        .pivot_table(values="Survived_Binary", index="Class_Dept", columns="Gender", aggfunc="mean")
+        df.dropna(subset=[sex_column, "Class_Dept"])
+        .pivot_table(values="Survived_Binary", index="Class_Dept", columns=sex_column, aggfunc="mean")
     )
     fig, ax = plt.subplots(figsize=(7.5, max(4.5, len(pivot) * 0.35)))
     sns.heatmap(pivot, annot=True, fmt=".2f", cmap="viridis", ax=ax)
-    ax.set_title("Survival Rate by Department and Gender")
+    ax.set_title(f"Survival Rate by Department and {sex_label}")
     path = FIGURES_DIR / "survival_rate_heatmap.png"
     fig.tight_layout(pad=1.1)
     fig.savefig(path, dpi=DEFAULT_FIGURE_DPI, bbox_inches="tight")
     plt.close(fig)
-    figure_entries.append((path, "Survival Rate by Department and Gender"))
+    figure_entries.append((path, f"Survival Rate by Department and {sex_label}"))
 
     return figure_entries
 
@@ -546,10 +575,23 @@ def summarize_correlations(correlations: dict[str, float]) -> str:
     return " ".join(explanation)
 
 
-def generate_part1_summary(chi_gender: dict[str, object], chi_class: dict[str, object], chi_joined: dict[str, object], correlations: dict[str, float]) -> tuple[list[str], str]:
+def generate_part1_summary(
+    chi_gender: dict[str, object],
+    chi_class: dict[str, object],
+    chi_joined: dict[str, object],
+    correlations: dict[str, float],
+) -> tuple[list[str], str]:
     """Select features based on EDA insights and craft an explanation."""
 
-    selected_features = ["Gender", "Class/Dept", "Age", "Joined"]
+    gender_col = str(chi_gender["column"])
+    class_col = str(chi_class["column"])
+    joined_col = str(chi_joined["column"])
+    selected_features = [
+        format_feature_label(gender_col),
+        format_feature_label(class_col),
+        format_feature_label("Age"),
+        format_feature_label(joined_col),
+    ]
     statements = [
         summarize_chi_square(chi_gender),
         summarize_chi_square(chi_class),
@@ -558,10 +600,11 @@ def generate_part1_summary(chi_gender: dict[str, object], chi_class: dict[str, o
     ]
 
     explanation = (
-        "Part 1 Recommendation: Focus on Gender, Class/Dept, Age, and Joined. "
-        "Gender and department show the strongest survival rate contrasts in the chi-squared tests, "
-        "the age correlation highlights a directional effect, and the port of joining (Embarked equivalent for crew) "
-        "adds contextual nuance about where the crew boarded."
+        f"Part 1 Recommendation: Focus on {format_feature_label(gender_col)}, "
+        f"{format_feature_label(class_col)}, {format_feature_label('Age')}, and {format_feature_label(joined_col)}. "
+        f"{format_feature_label(gender_col)} and {format_feature_label(class_col)} show the strongest survival rate contrasts "
+        "in the chi-squared tests, the age correlation highlights a directional effect, and "
+        f"{format_feature_label(joined_col)} captures boarding context even when the association is weak."
     )
 
     return selected_features, " ".join(statements + [explanation])
@@ -573,7 +616,7 @@ def generate_part3_summary(part1_features: list[str], rfe_features: list[str], k
     combined = list(dict.fromkeys(part1_features + rfe_features + kbest_features))
     explanation = (
         "Part 3 Synthesis: Combining domain-driven picks with algorithmic rankings keeps the interpretable "
-        "signals (Gender, Class/Dept, Age, Joined) while also incorporating the high-value encoded indicators "
+        f"signals ({', '.join(part1_features)}) while also incorporating the high-value encoded indicators "
         "surfaced by RFE and SelectKBest."
     )
     return combined, explanation
@@ -734,7 +777,10 @@ def display_figures_in_terminal(
 
 
 def run_feature_selection(df: pd.DataFrame, n_features: int = 10) -> tuple[list[str], list[str]]:
-    feature_df = df.drop(columns=["Survived?", "Survival_Label", "Survived_Binary", "Class_Dept"])
+    drop_columns = ["Survived?", "Survival_Label", "Survived_Binary", "Class_Dept"]
+    if "Embarked" in df.columns and "Joined" in df.columns:
+        drop_columns.append("Joined")
+    feature_df = df.drop(columns=[col for col in drop_columns if col in df.columns])
     feature_df = feature_df.dropna(axis=1, how="all")
     numeric_cols = feature_df.select_dtypes(include=["number"]).columns.tolist()
     categorical_cols = feature_df.select_dtypes(include=["object"]).columns.tolist()
@@ -785,10 +831,24 @@ def main(argv: Sequence[str] | None = None) -> None:
     worker_count = determine_worker_count(args.max_workers)
     print(f"Detected {worker_count} logical processor(s); using {worker_count} worker threads.")
 
+    if "Sex" in df.columns:
+        sex_column = "Sex"
+    elif "Gender" in df.columns:
+        sex_column = "Gender"
+    else:
+        raise KeyError("Dataset is missing a Sex/Gender column required for the chi-square test.")
+
+    if "Embarked" in df.columns:
+        joined_column = "Embarked"
+    elif "Joined" in df.columns:
+        joined_column = "Joined"
+    else:
+        raise KeyError("Dataset is missing a Joined/Embarked column required for the chi-square test.")
+
     with ThreadPoolExecutor(max_workers=worker_count) as executor:
-        chi_gender_future = executor.submit(run_chi_square, df, "Gender")
+        chi_gender_future = executor.submit(run_chi_square, df, sex_column)
         chi_class_future = executor.submit(run_chi_square, df, "Class_Dept")
-        chi_joined_future = executor.submit(run_chi_square, df, "Joined")
+        chi_joined_future = executor.submit(run_chi_square, df, joined_column)
         anova_future = executor.submit(run_anova, df)
         correlations_future = executor.submit(compute_age_correlations, df)
         feature_future = executor.submit(run_feature_selection, df, n_features=10)
